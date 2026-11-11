@@ -915,6 +915,11 @@ fn repeat_x1(p: &mut Pipeline) {
 
 fn gradient(p: &mut Pipeline) {
     let ctx = &p.ctx.gradient;
+    if std::env::var("TINY_SKIA_DEBUG_GRADIENT").is_ok() {
+        let t: [f32; 8] = p.r.into();
+        std::eprintln!("T {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6} {:.6}",
+            t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7]);
+    }
 
     // N.B. The loop starts at 1 because idx 0 is the color to use before the first stop.
     let t: [f32; 8] = p.r.into();

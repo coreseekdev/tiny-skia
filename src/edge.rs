@@ -55,6 +55,19 @@ impl core::ops::DerefMut for Edge {
     }
 }
 
+/// The largest path-space coordinate the fixed-point conversion can take.
+///
+/// `(p * (1 << (shift + 6))) as i32` saturates above `i32::MAX / scale`;
+/// saturated values break the scan converter's edge-ordering invariants
+/// (an active-list edge whose `last_y` sits before the current scanline).
+/// Coordinates beyond the bound cannot contribute to a real canvas — the
+/// largest supported surface is a few tens of thousands of pixels — so the
+/// edge is dropped, like the zero-height early return.
+fn fdot6_safe(p: Point, shift: i32) -> bool {
+    let limit = (i32::MAX as f32) / ((1 << (shift + 6)) as f32);
+    p.x.is_finite() && p.y.is_finite() && p.x.abs() < limit && p.y.abs() < limit
+}
+
 #[derive(Clone, Default, Debug)]
 pub struct LineEdge {
     // Imitate a linked list.
@@ -70,6 +83,9 @@ pub struct LineEdge {
 
 impl LineEdge {
     pub fn new(p0: Point, p1: Point, shift: i32) -> Option<Self> {
+        if !fdot6_safe(p0, shift) || !fdot6_safe(p1, shift) {
+            return None;
+        }
         let scale = (1 << (shift + 6)) as f32;
         let mut x0 = (p0.x * scale) as i32;
         let mut y0 = (p0.y * scale) as i32;
@@ -167,6 +183,9 @@ impl QuadraticEdge {
     }
 
     fn new2(points: &[Point], mut shift: i32) -> Option<Self> {
+        if !points.iter().all(|&p| fdot6_safe(p, shift)) {
+            return None;
+        }
         let scale = (1 << (shift + 6)) as f32;
         let mut x0 = (points[0].x * scale) as i32;
         let mut y0 = (points[0].y * scale) as i32;
@@ -342,6 +361,9 @@ impl CubicEdge {
     }
 
     fn new2(points: &[Point], mut shift: i32, sort_y: bool) -> Option<Self> {
+        if !points.iter().all(|&p| fdot6_safe(p, shift)) {
+            return None;
+        }
         let scale = (1 << (shift + 6)) as f32;
         let mut x0 = (points[0].x * scale) as i32;
         let mut y0 = (points[0].y * scale) as i32;

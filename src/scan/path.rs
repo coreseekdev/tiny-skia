@@ -218,6 +218,19 @@ fn walk_edges(
 
         let mut curr_idx = edges[0].next.unwrap() as usize;
         while edges[curr_idx].first_y <= curr_y as i32 {
+            // A stale edge (window ended before this scanline) can sit
+            // beyond the walk's stop boundary — an edge with a future
+            // first_y ahead of it in x-order stops the walk before it —
+            // and then never reach the retirement branch below.  Unlink
+            // it here: its window does not cover curr_y, so it must not
+            // contribute winding on this scanline
+            // (fuzz crash-07826020, scan/path.rs:221 debug_assert).
+            if edges[curr_idx].last_y < curr_y as i32 {
+                let stale_next = edges[curr_idx].next.unwrap();
+                remove_edge(curr_idx, edges);
+                curr_idx = stale_next as usize;
+                continue;
+            }
             debug_assert!(edges[curr_idx].last_y >= curr_y as i32);
 
             let x = fdot16::round_to_i32(edges[curr_idx].x) as u32; // TODO: check
@@ -239,7 +252,12 @@ fn walk_edges(
             let next_idx = edges[curr_idx].next.unwrap();
             let new_x;
 
-            if edges[curr_idx].last_y == curr_y as i32 {
+            // `<=` also retires a stale edge whose window ended before
+            // this scanline — an edge inserted by the x-ripple with a
+            // window that stopped short used to keep walking and break the
+            // active-list invariant (fuzz crash-07826020, scan/path.rs:221
+            // debug_assert).  Skia's source loop retires on `<=`.
+            if edges[curr_idx].last_y <= curr_y as i32 {
                 // are we done with this edge?
                 match &mut edges[curr_idx] {
                     Edge::Line(_) => {
@@ -306,6 +324,44 @@ fn walk_edges(
 
         // now current edge points to the first edge with a Yint larger than curr_y
         insert_new_edges(curr_idx, curr_y as i32, edges);
+    }
+}
+
+impl Edge {
+    fn first_y_safe(&self) -> i32 {
+        match self {
+            Edge::Line(e) => e.first_y,
+            Edge::Quadratic(e) => e.line.first_y,
+            Edge::Cubic(e) => e.line.first_y,
+        }
+    }
+    fn last_y_safe(&self) -> i32 {
+        match self {
+            Edge::Line(e) => e.last_y,
+            Edge::Quadratic(e) => e.line.last_y,
+            Edge::Cubic(e) => e.line.last_y,
+        }
+    }
+    fn x_safe(&self) -> FDot16 {
+        match self {
+            Edge::Line(e) => e.x,
+            Edge::Quadratic(e) => e.line.x,
+            Edge::Cubic(e) => e.line.x,
+        }
+    }
+    fn dx_safe(&self) -> FDot16 {
+        match self {
+            Edge::Line(e) => e.dx,
+            Edge::Quadratic(e) => e.line.dx,
+            Edge::Cubic(e) => e.line.dx,
+        }
+    }
+    fn winding_safe(&self) -> i8 {
+        match self {
+            Edge::Line(e) => e.winding,
+            Edge::Quadratic(e) => e.line.winding,
+            Edge::Cubic(e) => e.line.winding,
+        }
     }
 }
 
