@@ -222,14 +222,26 @@ impl Blitter for SuperBlitter<'_> {
         let iy = (y >> SHIFT) as i32;
         debug_assert!(iy >= self.base.curr_iy);
 
-        // hack, until I figure out why my cubics (I think) go beyond the bounds
-        match x.checked_sub(self.base.super_left) {
-            Some(n) => x = n,
-            None => {
-                width = LengthU32::new(x + width.get()).unwrap();
-                x = 0;
-            }
+        // Clip the span to the clipped-bounds window [super_left,
+        // super_left + width << SHIFT).  A span can start left of the
+        // window when the edge walk produces an interval outside the clip
+        // (adversarial geometry, fuzz crash-07826020): the old
+        // `checked_sub` fallback *widened* the span to x=0, writing past
+        // the runs buffer (1px wide for a narrow clip) and tripping
+        // AlphaRuns::break_run's terminator unwrap.  Skia's source blitter
+        // clamps both sides instead.
+        let super_left = self.base.super_left;
+        let super_right = super_left + (self.base.width.get() << SHIFT);
+        let span_start = x;
+        let span_end = x + width.get();
+        if span_end <= super_left || span_start >= super_right {
+            return;
         }
+        let clamped_start = span_start.max(super_left);
+        let clamped_end = span_end.min(super_right);
+        x = clamped_start - super_left;
+        width = LengthU32::new(clamped_end - clamped_start)
+            .expect("clamped span fits the clip width");
 
         debug_assert!(y as i32 >= self.base.curr_y);
         if self.base.curr_y != y as i32 {

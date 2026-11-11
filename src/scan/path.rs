@@ -327,44 +327,6 @@ fn walk_edges(
     }
 }
 
-impl Edge {
-    fn first_y_safe(&self) -> i32 {
-        match self {
-            Edge::Line(e) => e.first_y,
-            Edge::Quadratic(e) => e.line.first_y,
-            Edge::Cubic(e) => e.line.first_y,
-        }
-    }
-    fn last_y_safe(&self) -> i32 {
-        match self {
-            Edge::Line(e) => e.last_y,
-            Edge::Quadratic(e) => e.line.last_y,
-            Edge::Cubic(e) => e.line.last_y,
-        }
-    }
-    fn x_safe(&self) -> FDot16 {
-        match self {
-            Edge::Line(e) => e.x,
-            Edge::Quadratic(e) => e.line.x,
-            Edge::Cubic(e) => e.line.x,
-        }
-    }
-    fn dx_safe(&self) -> FDot16 {
-        match self {
-            Edge::Line(e) => e.dx,
-            Edge::Quadratic(e) => e.line.dx,
-            Edge::Cubic(e) => e.line.dx,
-        }
-    }
-    fn winding_safe(&self) -> i8 {
-        match self {
-            Edge::Line(e) => e.winding,
-            Edge::Quadratic(e) => e.line.winding,
-            Edge::Cubic(e) => e.line.winding,
-        }
-    }
-}
-
 fn remove_edge(curr_idx: usize, edges: &mut [Edge]) {
     let prev = edges[curr_idx].prev.unwrap();
     let next = edges[curr_idx].next.unwrap();
