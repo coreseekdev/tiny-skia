@@ -710,12 +710,20 @@ mod blend_tests {
             (0, true, true),
             "dithering must split the value across the two nearest levels"
         );
-        // Two neighbouring cells of the 8x8 matrix, so the ordering itself is
-        // pinned: (x^y, x) low bits 0/0 gives the lowest entry and 1/1 the
-        // next octave.
-        assert_eq!(pixmap.pixel(2, 2).unwrap().red(), 127);
-        assert_eq!(pixmap.pixel(3, 2).unwrap().red(), 128);
-
+        // The whole 8x8 tile, so the matrix ordering and its phase are both
+        // pinned: a mid-grey splits along bit 5 of the matrix entry, which is
+        // the y parity, giving this checkerboard.
+        let expected = [
+            "78787878", "87878787", "78787878", "87878787", "78787878", "87878787",
+            "78787878", "87878787",
+        ];
+        for (y, row) in expected.iter().enumerate() {
+            for (x, want) in row.bytes().enumerate() {
+                let got = pixmap.pixel(x as u32, y as u32).unwrap().red();
+                let want = if want == b'8' { 128 } else { 127 };
+                assert_eq!((x, y, got), (x, y, want));
+            }
+        }
         // The same paint without the flag stays on one level.
         let mut flat = Pixmap::new(16, 16).unwrap();
         let mut paint = Paint::default();
