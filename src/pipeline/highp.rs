@@ -136,6 +136,7 @@ pub const STAGES: &[StageFn; super::STAGES_COUNT] = &[
     gamma_expand_srgb,
     gamma_expand_dst_srgb,
     gamma_compress_srgb,
+    dither,
 ];
 
 pub fn fn_ptr(f: StageFn) -> *const () {
@@ -1373,4 +1374,33 @@ fn mad(f: f32x8, m: f32x8, a: f32x8) -> f32x8 {
 #[inline(always)]
 fn lerp(from: f32x8, to: f32x8, t: f32x8) -> f32x8 {
     mad(to - from, t, from)
+}
+
+/// 8x8 ordered dithering, exactly Skia's dither stage
+/// (SkRasterPipeline_opts.h:2085-2115).  The matrix entry comes from the low
+/// three bits of x and of x^y, is scaled to (-0.5, 0.5) and is added to every
+/// channel before the store quantises it, so a flat colour that lands between
+/// two levels alternates between them instead of banding.
+fn dither(p: &mut Pipeline) {
+    let rate = f32x8::splat(p.ctx.dither);
+    let mut values = [0.0f32; STAGE_WIDTH];
+    for (lane, slot) in values.iter_mut().enumerate() {
+        let x = (p.dx + lane) as u32;
+        let y = (p.dy as u32) ^ x;
+        let m = ((y & 1) << 5)
+            | ((x & 1) << 4)
+            | ((y & 2) << 2)
+            | ((x & 2) << 1)
+            | ((y & 4) >> 1)
+            | ((x & 4) >> 2);
+        // 63/128 is 0.5 - 1/128, so the offset stays strictly inside
+        // (-0.5, 0.5) and an exact 0 or 1 survives the rounding.
+        *slot = (m as f32) * (2.0 / 128.0) - 63.0 / 128.0;
+    }
+    let offset = f32x8::from(values) * rate;
+    let zero = f32x8::default();
+    p.r = (p.r + offset).max(zero).min(p.a);
+    p.g = (p.g + offset).max(zero).min(p.a);
+    p.b = (p.b + offset).max(zero).min(p.a);
+    p.next_stage();
 }

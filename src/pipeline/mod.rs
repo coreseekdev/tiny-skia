@@ -147,9 +147,10 @@ pub enum Stage {
     GammaExpandSrgb,
     GammaExpandDestinationSrgb,
     GammaCompressSrgb,
+    Dither,
 }
 
-pub const STAGES_COUNT: usize = Stage::GammaCompressSrgb as usize + 1;
+pub const STAGES_COUNT: usize = Stage::Dither as usize + 1;
 
 impl PixmapRef<'_> {
     #[inline(always)]
@@ -263,6 +264,8 @@ pub struct Context {
     pub limit_x: TileCtx,
     pub limit_y: TileCtx,
     pub transform: Transform,
+    /// Dither rate for the Dither stage; 0 disables it.
+    pub dither: f32,
 }
 
 #[derive(Copy, Clone, Default, Debug)]
@@ -679,5 +682,46 @@ mod blend_tests {
             pixmap.pixel(0, 0).unwrap(),
             PremultipliedColorU8::from_rgba(0, 140, 70, 255).unwrap()
         );
+    }
+
+    #[test]
+    fn dither_alternates_between_the_two_nearest_levels() {
+        // A colour exactly halfway between two 8-bit levels: without dithering
+        // every pixel rounds the same way and the field bands; with it the 8x8
+        // ordered matrix decides per pixel, so both neighbours appear.
+        let mut pixmap = Pixmap::new(16, 16).unwrap();
+        let mut paint = Paint::default();
+        paint.set_color(Color::from_rgba(0.5, 0.5, 0.5, 1.0).unwrap());
+        paint.dither = true;
+        let rect = PathBuilder::from_rect(Rect::from_xywh(0.0, 0.0, 16.0, 16.0).unwrap());
+        pixmap.fill_path(&rect, &paint, FillRule::Winding, Transform::identity(), None);
+        let (mut low, mut high, mut other) = (0u32, 0u32, 0u32);
+        for y in 0..16 {
+            for x in 0..16 {
+                match pixmap.pixel(x, y).unwrap().red() {
+                    127 => low += 1,
+                    128 => high += 1,
+                    _ => other += 1,
+                }
+            }
+        }
+        assert_eq!(
+            (other, low > 0, high > 0),
+            (0, true, true),
+            "dithering must split the value across the two nearest levels"
+        );
+        // Two neighbouring cells of the 8x8 matrix, so the ordering itself is
+        // pinned: (x^y, x) low bits 0/0 gives the lowest entry and 1/1 the
+        // next octave.
+        assert_eq!(pixmap.pixel(2, 2).unwrap().red(), 127);
+        assert_eq!(pixmap.pixel(3, 2).unwrap().red(), 128);
+
+        // The same paint without the flag stays on one level.
+        let mut flat = Pixmap::new(16, 16).unwrap();
+        let mut paint = Paint::default();
+        paint.set_color(Color::from_rgba(0.5, 0.5, 0.5, 1.0).unwrap());
+        flat.fill_path(&rect, &paint, FillRule::Winding, Transform::identity(), None);
+        let first = flat.pixel(0, 0).unwrap().red();
+        assert!((0..16).all(|y| (0..16).all(|x| flat.pixel(x, y).unwrap().red() == first)));
     }
 }

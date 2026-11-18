@@ -60,9 +60,13 @@ impl<'a, 'b: 'a> RasterPipelineBlitter<'a, 'b> {
             blend_mode = BlendMode::Source;
         }
 
+        // Dithering changes the stored pixels, so it rules out both the memset
+        // shortcut and the fused SourceOver store.
+        let dither = paint.dither;
+
         // When we're drawing a constant color in Source mode, we can sometimes just memset.
         let mut memset2d_color = None;
-        if paint.is_solid_color() && blend_mode == BlendMode::Source && mask.is_none() {
+        if paint.is_solid_color() && blend_mode == BlendMode::Source && mask.is_none() && !dither {
             // Unlike Skia, our shader cannot be constant.
             // Therefore there is no need to run a raster pipeline to get shader's color.
             if let Shader::SolidColor(ref color) = paint.shader {
@@ -78,7 +82,12 @@ impl<'a, 'b: 'a> RasterPipelineBlitter<'a, 'b> {
 
         let blit_anti_h_rp = {
             let mut p = RasterPipelineBuilder::new();
-            p.set_force_hq_pipeline(paint.force_hq_pipeline);
+            p.set_force_hq_pipeline(paint.force_hq_pipeline || dither);
+            if dither {
+                // An 8-bit store carries 1/255 between neighbouring levels;
+                // that is the rate Skia passes to its dither stage.
+                p.ctx.dither = 1.0 / 255.0;
+            }
             if !paint.shader.push_stages(paint.colorspace, &mut p) {
                 return None;
             }
@@ -111,6 +120,9 @@ impl<'a, 'b: 'a> RasterPipelineBlitter<'a, 'b> {
             if let Some(stage) = paint.colorspace.compress_stage() {
                 p.push(stage);
             }
+            if dither {
+                p.push(pipeline::Stage::Dither);
+            }
             p.push(pipeline::Stage::Store);
 
             p.compile()
@@ -118,7 +130,12 @@ impl<'a, 'b: 'a> RasterPipelineBlitter<'a, 'b> {
 
         let blit_rect_rp = {
             let mut p = RasterPipelineBuilder::new();
-            p.set_force_hq_pipeline(paint.force_hq_pipeline);
+            p.set_force_hq_pipeline(paint.force_hq_pipeline || dither);
+            if dither {
+                // An 8-bit store carries 1/255 between neighbouring levels;
+                // that is the rate Skia passes to its dither stage.
+                p.ctx.dither = 1.0 / 255.0;
+            }
             if !paint.shader.push_stages(paint.colorspace, &mut p) {
                 return None;
             }
@@ -127,7 +144,7 @@ impl<'a, 'b: 'a> RasterPipelineBlitter<'a, 'b> {
                 p.push(pipeline::Stage::MaskU8);
             }
 
-            if blend_mode == BlendMode::SourceOver && mask.is_none() {
+            if blend_mode == BlendMode::SourceOver && mask.is_none() && !dither {
                 if let Some(stage) = paint.colorspace.compress_stage() {
                     p.push(stage);
                 }
@@ -147,7 +164,10 @@ impl<'a, 'b: 'a> RasterPipelineBlitter<'a, 'b> {
                 if let Some(stage) = paint.colorspace.compress_stage() {
                     p.push(stage);
                 }
-                p.push(pipeline::Stage::Store);
+                if dither {
+                p.push(pipeline::Stage::Dither);
+            }
+            p.push(pipeline::Stage::Store);
             }
 
             p.compile()
@@ -155,7 +175,12 @@ impl<'a, 'b: 'a> RasterPipelineBlitter<'a, 'b> {
 
         let blit_mask_rp = {
             let mut p = RasterPipelineBuilder::new();
-            p.set_force_hq_pipeline(paint.force_hq_pipeline);
+            p.set_force_hq_pipeline(paint.force_hq_pipeline || dither);
+            if dither {
+                // An 8-bit store carries 1/255 between neighbouring levels;
+                // that is the rate Skia passes to its dither stage.
+                p.ctx.dither = 1.0 / 255.0;
+            }
             if !paint.shader.push_stages(paint.colorspace, &mut p) {
                 return None;
             }
@@ -187,6 +212,9 @@ impl<'a, 'b: 'a> RasterPipelineBlitter<'a, 'b> {
 
             if let Some(stage) = paint.colorspace.compress_stage() {
                 p.push(stage);
+            }
+            if dither {
+                p.push(pipeline::Stage::Dither);
             }
             p.push(pipeline::Stage::Store);
 

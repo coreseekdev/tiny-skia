@@ -72,6 +72,15 @@ pub struct Paint<'a> {
     ///
     /// Default: false
     pub force_hq_pipeline: bool,
+
+    /// Dithers the quantisation of the rendered colour, like Skia's
+    /// SkPaint::setDither.  An 8x8 ordered matrix offsets each channel by
+    /// less than half a level before the store rounds it, so a flat colour
+    /// that falls between two representable values alternates between them
+    /// instead of banding.  Forces the high-quality pipeline.
+    ///
+    /// Default: false
+    pub dither: bool,
 }
 
 impl Default for Paint<'_> {
@@ -82,6 +91,7 @@ impl Default for Paint<'_> {
             anti_alias: true,
             colorspace: ColorSpace::default(),
             force_hq_pipeline: false,
+            dither: false,
         }
     }
 }
@@ -210,6 +220,39 @@ impl PixmapMut<'_> {
         } else {
             let path = PathBuilder::from_rect(rect);
             self.fill_path(&path, paint, FillRule::Winding, transform, mask);
+        }
+    }
+
+    /// Draws a filled path with analytic exact-coverage anti-aliasing
+    /// (ftgrays-style per-pixel winding-integral coverage at 256 levels).
+    pub fn fill_path_exact_aa(
+        &mut self,
+        path: &Path,
+        paint: &Paint,
+        fill_rule: FillRule,
+        transform: Transform,
+        mask: Option<&Mask>,
+    ) {
+        if transform.is_identity() {
+            let clip_rect = self.size().to_screen_int_rect(0, 0);
+            let submask = mask.map(|mask| mask.as_submask());
+            let mut subpix = self.as_subpixmap();
+            let mut blitter = match RasterPipelineBlitter::new(paint, submask, &mut subpix) {
+                Some(v) => v,
+                None => return,
+            };
+            scan::exact_aa::fill_path(path, fill_rule, transform, &clip_rect, &mut blitter);
+        } else {
+            let path = match path.clone().transform(transform) {
+                Some(v) => v,
+                None => {
+                    log::warn!("path transformation failed");
+                    return;
+                }
+            };
+            let mut paint = paint.clone();
+            paint.shader.transform(transform);
+            self.fill_path_exact_aa(&path, &paint, fill_rule, Transform::identity(), mask)
         }
     }
 
@@ -499,6 +542,7 @@ impl PixmapMut<'_> {
             anti_alias: false,        // Skia doesn't use it too.
             force_hq_pipeline: false, // Pattern will use hq anyway.
             colorspace: ColorSpace::default(),
+            dither: false,
         };
 
         self.fill_rect(rect, &paint, transform, mask);

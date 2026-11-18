@@ -37,3 +37,4 @@ fn fill_int_rect(rect: &IntRect, clip: &ScreenIntRect, blitter: &mut dyn Blitter
 pub fn fill_rect_aa(rect: &Rect, clip: &ScreenIntRect, blitter: &mut dyn Blitter) {
     hairline_aa::fill_rect(rect, clip, blitter);
 }
+pub mod exact_aa;

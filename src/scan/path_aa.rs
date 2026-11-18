@@ -255,6 +255,26 @@ impl Blitter for SuperBlitter<'_> {
             self.base.curr_iy = iy;
         }
 
+        // Contract of the accumulator: spans arrive in increasing x per
+        // scanline (AlphaRuns::add subtracts offset_x — a backward span
+        // would underflow usize in release and walk past the RLE
+        // terminator).  The edge walk maintains x-order for well-formed
+        // geometry, but adversarial input has already proven it can
+        // violate the walk's own assumptions (fuzz crash-07826020), so
+        // the covered prefix of a backward span is dropped here rather
+        // than corrupting the accumulator.  Empty after the drop ⇒ the
+        // span contributed nothing this scanline.
+        let offset_px = (self.offset_x as u32) << SHIFT;
+        if x < offset_px {
+            let span_end = x + width.get();
+            if span_end <= offset_px {
+                return;
+            }
+            width = LengthU32::new(span_end - offset_px)
+                .expect("span tail fits the clip width");
+            x = offset_px;
+        }
+
         let start = x;
         let stop = x + width.get();
 
