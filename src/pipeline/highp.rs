@@ -654,10 +654,17 @@ fn clip_color(r: &mut f32x8, g: &mut f32x8, b: &mut f32x8, a: f32x8) {
     let mx = r.max(g.max(*b));
     let l  = lum(*r, *g, *b);
 
+    // Skia's clip_color (SkRasterPipeline_opts.h:2313) clips the low side when
+    // mn < 0 and the high side when mx > a, skipping either when the luminance
+    // already sits on that edge (the scale would be 0/0).
+    let zero = f32x8::default();
+    let clip_low = mn.cmp_lt(zero) & l.cmp_ne(mn);
+    let clip_high = mx.cmp_gt(a) & l.cmp_ne(mx);
+
     let clip = |mut c| {
-        c = mx.cmp_ge(f32x8::default()).blend(c, l + (c - l) * l / (l - mn));
-        c = mx.cmp_gt(a).blend(l + (c - l) * (a - l) / (mx - l), c);
-        c = c.max(f32x8::default()); // Sometimes without this we may dip just a little negative.
+        c = clip_low.blend(l + (c - l) * l / (l - mn), c);
+        c = clip_high.blend(l + (c - l) * (a - l) / (mx - l), c);
+        c = c.max(zero); // Sometimes without this we may dip just a little negative.
         c
     };
 

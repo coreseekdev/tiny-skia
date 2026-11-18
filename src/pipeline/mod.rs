@@ -557,7 +557,7 @@ mod blend_tests {
     // due rounding.
 
     use super::*;
-    use crate::{BlendMode, Color, Pixmap, PremultipliedColorU8};
+    use crate::{BlendMode, Color, FillRule, Paint, PathBuilder, Pixmap, PremultipliedColorU8, Rect, Transform};
     use crate::geom::IntSizeExt;
 
     macro_rules! test_blend {
@@ -659,4 +659,25 @@ mod blend_tests {
     test_blend_highp!(saturation_highp,       BlendMode::Saturation,           59, 126, 140, 239);
     test_blend_highp!(color_highp,            BlendMode::Color,               139, 100,  60, 239);
     test_blend_highp!(luminosity_highp,       BlendMode::Luminosity,          100, 149, 157, 239);
+
+    // Luminosity over a saturated backdrop drives one channel below zero:
+    // lum(255,0,128) = 0.3552 applied to (0,255,128) leaves
+    // (-0.29, 0.71, 0.212).  The low side must be clipped by the
+    // luminance-preserving scale of SkRasterPipeline_opts.h:2313
+    // (clip_color), not by a plain per-channel clamp: a clamp gives
+    // (0, 181, 54) and loses the luminosity the mode is defined to keep.
+    #[test]
+    fn luminosity_clips_below_zero() {
+        let mut pixmap = Pixmap::new(1, 1).unwrap();
+        pixmap.fill(Color::from_rgba8(0, 255, 128, 255));
+        let mut paint = Paint::default();
+        paint.set_color_rgba8(255, 0, 128, 255);
+        paint.blend_mode = BlendMode::Luminosity;
+        let rect = PathBuilder::from_rect(Rect::from_xywh(0.0, 0.0, 1.0, 1.0).unwrap());
+        pixmap.fill_path(&rect, &paint, FillRule::Winding, Transform::identity(), None);
+        assert_eq!(
+            pixmap.pixel(0, 0).unwrap(),
+            PremultipliedColorU8::from_rgba(0, 140, 70, 255).unwrap()
+        );
+    }
 }
