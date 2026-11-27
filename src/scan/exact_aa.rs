@@ -43,6 +43,8 @@ struct Edge {
     y0: f64,
     x1: f64,
     y1: f64,
+    /// (x1 - x0) / (y1 - y0); y0 < y1, so this is always finite.
+    slope: f64,
     /// +1 when the original path direction runs downward (y increasing),
     /// -1 otherwise.  Only the sign matters for winding accumulation.
     dir: i32,
@@ -51,8 +53,7 @@ struct Edge {
 impl Edge {
     #[inline]
     fn x_at(&self, y: f64) -> f64 {
-        // y0 < y1, so the denominator is never zero.
-        self.x0 + (self.x1 - self.x0) * (y - self.y0) / (self.y1 - self.y0)
+        self.x0 + self.slope * (y - self.y0)
     }
 }
 
@@ -81,6 +82,7 @@ fn push_line(out: &mut Vec<Edge>, a: (f64, f64), b: (f64, f64)) {
             y0: a.1,
             x1: b.0,
             y1: b.1,
+            slope: (b.0 - a.0) / (b.1 - a.1),
             dir: 1,
         });
     } else {
@@ -89,6 +91,7 @@ fn push_line(out: &mut Vec<Edge>, a: (f64, f64), b: (f64, f64)) {
             y0: b.1,
             x1: a.0,
             y1: a.1,
+            slope: (a.0 - b.0) / (a.1 - b.1),
             dir: -1,
         });
     }
@@ -353,7 +356,7 @@ pub fn fill_path(
 
             // Split at every integer column the edge crosses inside this row
             // band, so that each resulting slice keeps the edge in one column.
-            let slope = (e.x1 - e.x0) / (e.y1 - e.y0);
+            let slope = e.slope;
             if slope != 0.0 {
                 let xa = e.x0 + slope * (ya - e.y0);
                 let xb = e.x0 + slope * (yb - e.y0);
@@ -363,10 +366,12 @@ pub fn fill_path(
                     let k0 = lo.ceil();
                     let k1 = hi.floor();
                     if k1 >= k0 {
+                        // One division per edge-row instead of one per column.
+                        let y_at_x = (e.y1 - e.y0) / (e.x1 - e.x0);
                         let mut k = k0 as i64;
                         let k_end = k1 as i64;
                         while k <= k_end {
-                            let y = e.y0 + (k as f64 - e.x0) / slope;
+                            let y = e.y0 + (k as f64 - e.x0) * y_at_x;
                             if y > ya && y < yb {
                                 crit.push(y);
                             }

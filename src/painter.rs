@@ -159,6 +159,21 @@ impl Pixmap {
             .stroke_path(path, paint, stroke, transform, mask);
     }
 
+    /// Strokes a path with analytic exact-coverage anti-aliasing.
+    ///
+    /// See [`PixmapMut::stroke_path_exact_aa`](struct.PixmapMut.html#method.stroke_path_exact_aa) for details.
+    pub fn stroke_path_exact_aa(
+        &mut self,
+        path: &Path,
+        paint: &Paint,
+        stroke: &Stroke,
+        transform: Transform,
+        mask: Option<&Mask>,
+    ) {
+        self.as_mut()
+            .stroke_path_exact_aa(path, paint, stroke, transform, mask);
+    }
+
     /// Draws a `Pixmap` on top of the current `Pixmap`.
     ///
     /// See [`PixmapMut::draw_pixmap`](struct.PixmapMut.html#method.draw_pixmap) for details.
@@ -378,6 +393,37 @@ impl PixmapMut<'_> {
         transform: Transform,
         mask: Option<&Mask>,
     ) {
+        self.stroke_path_impl(path, paint, stroke, transform, mask, false);
+    }
+
+    /// Strokes a path with analytic exact-coverage anti-aliasing for the
+    /// outline fill (ftgrays-style per-pixel winding-integral coverage at 256
+    /// levels).
+    ///
+    /// Identical to [`PixmapMut::stroke_path`] apart from the non-hairline
+    /// branch, which fills the stroke outline through
+    /// [`PixmapMut::fill_path_exact_aa`].  Hairline stroking, dashing and the
+    /// stroke geometry itself are unchanged.
+    pub fn stroke_path_exact_aa(
+        &mut self,
+        path: &Path,
+        paint: &Paint,
+        stroke: &Stroke,
+        transform: Transform,
+        mask: Option<&Mask>,
+    ) {
+        self.stroke_path_impl(path, paint, stroke, transform, mask, true);
+    }
+
+    fn stroke_path_impl(
+        &mut self,
+        path: &Path,
+        paint: &Paint,
+        stroke: &Stroke,
+        transform: Transform,
+        mask: Option<&Mask>,
+        exact_aa: bool,
+    ) {
         if stroke.width < 0.0 {
             log::warn!("negative stroke width isn't allowed");
             return;
@@ -485,7 +531,11 @@ impl PixmapMut<'_> {
                 }
             };
 
-            self.fill_path(&path, paint, FillRule::Winding, transform, mask);
+            if exact_aa {
+                self.fill_path_exact_aa(&path, paint, FillRule::Winding, transform, mask);
+            } else {
+                self.fill_path(&path, paint, FillRule::Winding, transform, mask);
+            }
         }
     }
 

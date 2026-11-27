@@ -1,4 +1,5 @@
 #[rustfmt::skip] mod exact_aa;
+#[rustfmt::skip] mod exact_aa_stroke;
 #[rustfmt::skip] mod mask;
 #[rustfmt::skip] mod dash;
 #[rustfmt::skip] mod fill;

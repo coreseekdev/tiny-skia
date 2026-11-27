@@ -263,6 +263,33 @@ impl Mask {
         anti_alias: bool,
         transform: Transform,
     ) {
+        self.fill_path_impl(path, fill_rule, anti_alias, transform, false);
+    }
+
+    /// Draws a filled path onto the mask with analytic exact-coverage
+    /// anti-aliasing (per-pixel winding-integral coverage at 256 levels).
+    ///
+    /// Same clipping, tiling and blending as [`Mask::fill_path`]; only the
+    /// coverage rasteriser differs.  `anti_alias == false` still means binary
+    /// coverage, exactly like `fill_path`.
+    pub fn fill_path_exact_aa(
+        &mut self,
+        path: &Path,
+        fill_rule: FillRule,
+        anti_alias: bool,
+        transform: Transform,
+    ) {
+        self.fill_path_impl(path, fill_rule, anti_alias, transform, true);
+    }
+
+    fn fill_path_impl(
+        &mut self,
+        path: &Path,
+        fill_rule: FillRule,
+        anti_alias: bool,
+        transform: Transform,
+        exact_aa: bool,
+    ) {
         if transform.is_identity() {
             // This is sort of similar to SkDraw::drawPath
 
@@ -307,7 +334,15 @@ impl Mask {
                     // We're ignoring "errors" here, because `fill_path` will return `None`
                     // when rendering a tile that doesn't have a path on it.
                     // Which is not an error in this case.
-                    if anti_alias {
+                    if exact_aa && anti_alias {
+                        scan::exact_aa::fill_path(
+                            &path,
+                            fill_rule,
+                            Transform::identity(),
+                            &clip_rect,
+                            &mut blitter,
+                        );
+                    } else if anti_alias {
                         scan::path_aa::fill_path(&path, fill_rule, &clip_rect, &mut blitter);
                     } else {
                         scan::path::fill_path(&path, fill_rule, &clip_rect, &mut blitter);
@@ -327,7 +362,15 @@ impl Mask {
                     None => return, // nothing to do, all good
                 };
 
-                if anti_alias {
+                if exact_aa && anti_alias {
+                    scan::exact_aa::fill_path(
+                        path,
+                        fill_rule,
+                        Transform::identity(),
+                        &clip_rect,
+                        &mut blitter,
+                    );
+                } else if anti_alias {
                     scan::path_aa::fill_path(path, fill_rule, &clip_rect, &mut blitter);
                 } else {
                     scan::path::fill_path(path, fill_rule, &clip_rect, &mut blitter);
@@ -342,7 +385,13 @@ impl Mask {
                 }
             };
 
-            self.fill_path(&path, fill_rule, anti_alias, Transform::identity());
+            self.fill_path_impl(
+                &path,
+                fill_rule,
+                anti_alias,
+                Transform::identity(),
+                exact_aa,
+            );
         }
     }
 
